@@ -118,14 +118,15 @@ impl Backend for MirajazzBackend {
         let mut found = Vec::new();
         let mut next_map = HashMap::new();
         for (index, dev) in devices.into_iter().enumerate() {
-            if !is_supported_vid_pid(dev.vendor_id, dev.product_id) {
+            let info: HidDeviceInfo = (*dev).clone();
+            if !is_supported_vid_pid(info.vendor_id, info.product_id) {
                 continue;
             }
-            let id = stable_device_id(&dev, index);
+            let id = stable_device_id(&info, index);
             if next_map.contains_key(&id) {
                 continue;
             }
-            next_map.insert(id.clone(), dev);
+            next_map.insert(id.clone(), info);
             found.push(device_descriptor_for(profile, &id, "", false));
         }
         self.discovered = next_map;
@@ -149,13 +150,14 @@ impl Backend for MirajazzBackend {
                     .map_err(|error| Self::map_err("ERR_DISCOVERY", error))?;
                 let mut matched = None;
                 for (index, dev) in devices.into_iter().enumerate() {
-                    if !is_supported_vid_pid(dev.vendor_id, dev.product_id) {
+                    let dev_info: HidDeviceInfo = (*dev).clone();
+                    if !is_supported_vid_pid(dev_info.vendor_id, dev_info.product_id) {
                         continue;
                     }
-                    let id = stable_device_id(&dev, index);
-                    self.discovered.insert(id.clone(), dev.clone());
+                    let id = stable_device_id(&dev_info, index);
+                    self.discovered.insert(id.clone(), dev_info.clone());
                     if id == device_id {
-                        matched = Some(dev);
+                        matched = Some(dev_info);
                     }
                 }
                 matched.ok_or_else(|| {
@@ -167,7 +169,9 @@ impl Backend for MirajazzBackend {
         let (device, firmware) = self.runtime.block_on(async {
             let firmware = Device::read_firmware_version(&info)
                 .await
-                .unwrap_or_else(|_| "unknown".to_string());
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| "unknown".to_string());
             let device = Device::connect(
                 &info,
                 PROTOCOL_VERSION,
