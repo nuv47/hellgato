@@ -77,7 +77,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--fake" => fake = true,
             "--profile" => {
                 let value = args.next().ok_or_else(|| {
-                    AdapterError::new("ERR_ARGUMENT", "Missing value for --profile (mk2 or plus)")
+                    AdapterError::new(
+                        "ERR_ARGUMENT",
+                        "Missing value for --profile (mk2, plus, or xl)",
+                    )
                 })?;
                 hellgato_mirabox_n1_rust::model::select(&value)
                     .map_err(|message| AdapterError::new("ERR_ARGUMENT", message))?;
@@ -85,7 +88,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => {
                 return Err(Box::new(AdapterError::new(
                     "ERR_ARGUMENT",
-                    "Use [--profile mk2|plus] [--describe | --fake]",
+                    "Use [--profile mk2|plus|xl] [--describe | --fake]",
                 )));
             }
         }

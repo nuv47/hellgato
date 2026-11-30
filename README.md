@@ -23,7 +23,7 @@ Connection retention is on by default. The optional native virtual controller sh
 | Mirabox N4 Pro E | Display, controls, screensaver and knob brightness verified on hardware |
 | N4 / TS10N4 | Included beta adapter; simulation only |
 | 293S / TS115 | Included beta adapter; simulation only |
-| Mirabox N1 | Added independent Rust `.hga` adapter (`mirajazz`, 15-Key MK.2 & Knob+Strip Plus profiles); ready for hardware testing ([README](adapters/mirabox-n1-rust/README.md)) |
+| Mirabox N1 | Beta Rust adapters. `mk2` and `plus` run alone or share one N1 over a built-in local USB hub with automatic failover. Exclusive `xl` mode exposes 32 host keys: 15 LCD keys (0–14), A/B/click (15–17) and knob rotation (18–19). [N1 profiles and packages](adapters/mirabox-n1-rust/README.md) |
 
 Tested with Stream Deck **7.6.0.23012** and N4 Pro E firmware **V4.N4 Pro E.02.010**. Untested versions show compatibility warnings. Multiple physical devices remain unverified. Simultaneous use with a genuine Stream Deck +, physical dial holds and standby-image upload are unsupported.
 

@@ -1,5 +1,6 @@
 pub mod backend;
 pub mod frame;
+pub mod hub;
 pub mod input;
 pub mod model;
 pub mod protocol;

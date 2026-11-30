@@ -1,4 +1,4 @@
-use std::{collections::HashMap, io::Cursor};
+use std::{collections::BTreeMap, io::Cursor};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use image::{DynamicImage, ImageFormat, ImageReader, Limits, RgbImage};
@@ -111,6 +111,7 @@ pub fn validate_jpeg(bytes: &[u8], expected: (u32, u32)) -> Result<()> {
     Ok(())
 }
 
+#[derive(Clone)]
 pub struct TileUpdate {
     pub device_index: u8,
     pub format: MirajazzImageFormat,
@@ -119,12 +120,16 @@ pub struct TileUpdate {
 
 #[derive(Default)]
 pub struct TileCache {
-    hashes: HashMap<u8, [u8; 32]>,
+    tiles: BTreeMap<u8, ([u8; 32], TileUpdate)>,
 }
 
 impl TileCache {
     pub fn clear(&mut self) {
-        self.hashes.clear();
+        self.tiles.clear();
+    }
+
+    pub fn snapshot_tiles(&self) -> Vec<TileUpdate> {
+        self.tiles.values().map(|(_, tile)| tile.clone()).collect()
     }
 
     /// Crops the full canvas JPEG into N1 key/strip tiles and returns only tiles whose pixels changed.
@@ -161,20 +166,26 @@ impl TileCache {
                 )
             };
             let digest: [u8; 32] = Sha256::digest(tile.as_raw()).into();
-            if self.hashes.get(&region.device_index) == Some(&digest) {
+            if self
+                .tiles
+                .get(&region.device_index)
+                .is_some_and(|(hash, _)| hash == &digest)
+            {
                 continue;
             }
-            self.hashes.insert(region.device_index, digest);
             let format = if region.is_strip {
                 model::strip_image_format()
             } else {
                 model::key_image_format()
             };
-            updates.push(TileUpdate {
+            let update = TileUpdate {
                 device_index: region.device_index,
                 format,
                 image: DynamicImage::ImageRgb8(tile),
-            });
+            };
+            self.tiles
+                .insert(region.device_index, (digest, update.clone()));
+            updates.push(update);
         }
         Ok(updates)
     }
@@ -195,12 +206,17 @@ mod tests {
 
     #[test]
     fn validates_profile_canvas_and_rejects_mismatched_dimensions() {
-        for profile in [Profile::Mk2, Profile::Plus] {
+        for profile in [Profile::Mk2, Profile::Plus, Profile::Xl] {
             let (w, h) = profile.canvas();
             let bytes = make_jpeg(&RgbImage::new(w, h));
             assert_eq!(
-                decode_frame(&STANDARD.encode(&bytes), u64::from(w), u64::from(h), profile)
-                    .unwrap(),
+                decode_frame(
+                    &STANDARD.encode(&bytes),
+                    u64::from(w),
+                    u64::from(h),
+                    profile
+                )
+                .unwrap(),
                 bytes
             );
             assert!(decode_frame(
@@ -247,5 +263,31 @@ mod tests {
         cache.clear();
         let refreshed = cache.extract_changed(&second, Profile::Mk2).unwrap();
         assert_eq!(refreshed.len(), 18);
+    }
+
+    #[test]
+    fn xl_replays_lcd_tiles_and_ignores_rotation_key_artwork() {
+        let mut canvas = RgbImage::new(372, 768);
+        let mut cache = TileCache::default();
+        let initial = cache
+            .extract_changed(&make_jpeg(&canvas), Profile::Xl)
+            .unwrap();
+        assert_eq!(initial.len(), 18);
+        for y in 692..756 {
+            for x in 72..168 {
+                canvas.put_pixel(x, y, Rgb([200, 50, 70]));
+            }
+        }
+        assert!(cache
+            .extract_changed(&make_jpeg(&canvas), Profile::Xl)
+            .unwrap()
+            .is_empty());
+        let replay = cache.snapshot_tiles();
+        assert_eq!(replay.len(), initial.len());
+        for (i, tile) in replay.into_iter().enumerate() {
+            assert_eq!(usize::from(tile.device_index), i);
+            assert_eq!(tile.format.size, if i < 15 { (108, 104) } else { (80, 80) });
+            assert_eq!(tile.image, initial[i].image);
+        }
     }
 }

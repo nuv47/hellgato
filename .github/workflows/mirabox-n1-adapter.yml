@@ -16,6 +16,8 @@ jobs:
   build-windows:
     runs-on: windows-latest
     timeout-minutes: 15
+    env:
+      RUSTFLAGS: "-D warnings"
     defaults:
       run:
         shell: pwsh
@@ -47,6 +49,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'mk2 --describe failed' }
           & $exe --profile plus --describe
           if ($LASTEXITCODE) { throw 'plus --describe failed' }
+          & $exe --profile xl --describe
+          if ($LASTEXITCODE) { throw 'xl --describe failed' }
 
       - name: Package and validate .hga adapters
         run: |

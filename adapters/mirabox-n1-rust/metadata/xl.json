@@ -1,0 +1,43 @@
+{
+  "id": "mirabox-n1-xl",
+  "name": "Mirabox N1 (32키 통합 · XL 모드)",
+  "version": "0.1.0",
+  "license": "MIT",
+  "platforms": ["win32"],
+  "architectures": ["x64"],
+  "beta": true,
+  "hardwareVerified": false,
+  "entry": {
+    "command": "HellgatoMiraboxN1Worker.exe",
+    "args": ["--profile", "xl"],
+    "fakeArgs": ["--profile", "xl", "--fake"]
+  },
+  "hostTarget": {
+    "id": "streamdeck-xl-mirabox-n1",
+    "displays": [
+      {
+        "id": "lcd",
+        "width": 372,
+        "height": 768,
+        "format": "jpeg",
+        "partial": false
+      }
+    ],
+    "geometry": {
+      "rows": 4,
+      "columns": 8,
+      "keyCount": 32,
+      "keyWidth": 96,
+      "keyHeight": 96,
+      "encoderCount": 0,
+      "touchWidth": 0,
+      "touchHeight": 0,
+      "productName": "Stream Deck XL"
+    },
+    "config": {
+      "dockFirmwareVersion": "1.01.016",
+      "childFirmwareVersion": "2.00.026",
+      "productId": 143
+    }
+  }
+}

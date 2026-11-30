@@ -16,8 +16,9 @@ fn make_jpeg(width: u32, height: u32) -> Vec<u8> {
 }
 
 #[test]
-fn describe_reports_both_profiles_without_usb() {
+fn describe_reports_all_profiles_without_usb() {
     for (profile, expected_id, keys, dials, width, height) in [
+        ("xl", "mirabox-n1-xl", 32, 0, 372, 768),
         ("mk2", "mirabox-n1-mk2", 15, 0, 372, 688),
         ("plus", "mirabox-n1-plus", 10, 4, 372, 572),
     ] {
@@ -41,8 +42,9 @@ fn describe_reports_both_profiles_without_usb() {
 }
 
 #[test]
-fn fake_process_completes_full_lifecycle_for_both_profiles() {
+fn fake_process_completes_full_lifecycle_for_all_profiles() {
     for (profile, device_id, width, height) in [
+        ("xl", "fake-mirabox-n1-xl", 372, 768),
         ("mk2", "fake-mirabox-n1-mk2", 372, 688),
         ("plus", "fake-mirabox-n1-plus", 372, 572),
     ] {

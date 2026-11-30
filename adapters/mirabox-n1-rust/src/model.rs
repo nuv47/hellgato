@@ -4,6 +4,7 @@ use mirajazz::{
     device::DeviceQuery,
     types::{ImageFormat, ImageMirroring, ImageMode, ImageRotation},
 };
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::MAX_FRAME_BYTES;
@@ -79,12 +80,14 @@ pub fn strip_image_format() -> ImageFormat {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Profile {
     /// Emulates a 15-key Stream Deck MK.2 so all 15 N1 LCD keys are usable natively.
     Mk2,
     /// Emulates a Stream Deck + so the knob, 2 extra buttons, and 3 top strip LCDs work natively.
     Plus,
+    Xl,
 }
 
 static PROFILE: OnceLock<Profile> = OnceLock::new();
@@ -97,7 +100,8 @@ pub fn select(name: &str) -> Result<(), String> {
     let profile = match name {
         "mk2" | "15key" => Profile::Mk2,
         "plus" | "knob" => Profile::Plus,
-        _ => return Err("Unknown Mirabox N1 profile (use 'mk2' or 'plus')".into()),
+        "xl" | "32key" | "unified" => Profile::Xl,
+        _ => return Err("Unknown Mirabox N1 profile (use 'mk2', 'plus', or 'xl')".into()),
     };
     PROFILE
         .set(profile)
@@ -118,6 +122,7 @@ impl Profile {
         match self {
             Self::Mk2 => "mirabox-n1-mk2",
             Self::Plus => "mirabox-n1-plus",
+            Self::Xl => "mirabox-n1-xl",
         }
     }
 
@@ -125,11 +130,14 @@ impl Profile {
         match self {
             Self::Mk2 => "mirabox-n1-mk2",
             Self::Plus => "mirabox-n1-plus",
+            Self::Xl => "mirabox-n1-xl",
         }
     }
 
     pub fn display_name(self, simulation: bool) -> &'static str {
         match (self, simulation) {
+            (Self::Xl, false) => "Mirabox N1 (32-Key Unified)",
+            (Self::Xl, true) => "Simulated Mirabox N1 (32-Key Unified)",
             (Self::Mk2, false) => "Mirabox N1 (15-Key)",
             (Self::Mk2, true) => "Simulated Mirabox N1 (15-Key)",
             (Self::Plus, false) => "Mirabox N1 (Knob + Strip)",
@@ -141,6 +149,7 @@ impl Profile {
         match self {
             Self::Mk2 => "fake-mirabox-n1-mk2",
             Self::Plus => "fake-mirabox-n1-plus",
+            Self::Xl => "fake-mirabox-n1-xl",
         }
     }
 
@@ -151,6 +160,7 @@ impl Profile {
             Self::Mk2 => (372, 688),
             // Top strip (y=12..92, 320px wide for 4x80px Stream Deck+ slots) + 4 rows (10 keys) = 572px tall.
             Self::Plus => (372, 572),
+            Self::Xl => (372, 768),
         }
     }
 
@@ -158,12 +168,13 @@ impl Profile {
         match self {
             Self::Mk2 => 15,
             Self::Plus => 10,
+            Self::Xl => 32,
         }
     }
 
     pub fn dial_count(self) -> usize {
         match self {
-            Self::Mk2 => 0,
+            Self::Mk2 | Self::Xl => 0,
             Self::Plus => 4,
         }
     }
@@ -172,12 +183,14 @@ impl Profile {
         match self {
             Self::Mk2 => (72, 72),
             Self::Plus => (120, 120),
+            Self::Xl => (96, 96),
         }
     }
 
     pub fn hardware_regions(self) -> Vec<HardwareRegion> {
-        let mut regions = Vec::with_capacity(self.key_count() + STRIP_SLOT_COUNT);
-        for index in 0..self.key_count() {
+        let key_count = self.key_count().min(PHYSICAL_KEY_COUNT);
+        let mut regions = Vec::with_capacity(key_count + STRIP_SLOT_COUNT);
+        for index in 0..key_count {
             let col = (index % KEY_COLS) as u32;
             let row = (index / KEY_COLS) as u32;
             regions.push(HardwareRegion {
@@ -188,34 +201,15 @@ impl Profile {
                 is_strip: false,
             });
         }
-        match self {
-            Self::Mk2 => {
-                // Three 80x80 passive screens centered above the 3 key columns.
-                for slot in 0..STRIP_SLOT_COUNT {
-                    let x = 26 + (slot as u32) * 120;
-                    regions.push(HardwareRegion {
-                        device_index: (PHYSICAL_KEY_COUNT + slot) as u8,
-                        rect: [x, 12, 80, 80],
-                        target_width: 80,
-                        target_height: 80,
-                        is_strip: true,
-                    });
-                }
-            }
-            Self::Plus => {
-                // Continuous 320x80 strip at x=26..346 represents 4 logical 80x80 Stream Deck+ slots;
-                // slots 0, 1, 2 map directly onto N1's 3 physical strip displays (indices 15, 16, 17).
-                for slot in 0..STRIP_SLOT_COUNT {
-                    let x = 26 + (slot as u32) * 80;
-                    regions.push(HardwareRegion {
-                        device_index: (PHYSICAL_KEY_COUNT + slot) as u8,
-                        rect: [x, 12, 80, 80],
-                        target_width: 80,
-                        target_height: 80,
-                        is_strip: true,
-                    });
-                }
-            }
+        let spacing = if self == Self::Plus { 80 } else { 120 };
+        for slot in 0..STRIP_SLOT_COUNT {
+            regions.push(HardwareRegion {
+                device_index: (PHYSICAL_KEY_COUNT + slot) as u8,
+                rect: [26 + slot as u32 * spacing, 12, 80, 80],
+                target_width: 80,
+                target_height: 80,
+                is_strip: true,
+            });
         }
         regions
     }
@@ -224,18 +218,23 @@ impl Profile {
 pub fn descriptor_for(profile: Profile) -> Value {
     let (width, height) = profile.canvas();
     let (source_w, source_h) = profile.key_source_size();
-    let keys: Vec<Value> = (0..profile.key_count())
-        .map(|index| {
-            let col = (index % KEY_COLS) as u32;
-            let row = (index / KEY_COLS) as u32;
-            json!({
-                "id": format!("key:{index}"),
-                "rect": [12 + col * 120, 108 + row * 116, 108, 104],
-                "sourceWidth": source_w,
-                "sourceHeight": source_h,
-            })
+    let key = |index: u8, rect: [u32; 4]| {
+        json!({
+            "id": format!("key:{index}"),
+            "rect": rect,
+            "sourceWidth": source_w,
+            "sourceHeight": source_h,
         })
+    };
+    let mut keys: Vec<_> = profile
+        .hardware_regions()
+        .into_iter()
+        .filter(|region| !region.is_strip || profile == Profile::Xl)
+        .map(|region| key(region.device_index, region.rect))
         .collect();
+    if profile == Profile::Xl {
+        keys.extend([key(18, [72, 692, 96, 64]), key(19, [204, 692, 96, 64])]);
+    }
 
     let mut layout = json!({
         "width": width,
@@ -245,12 +244,9 @@ pub fn descriptor_for(profile: Profile) -> Value {
     });
 
     match profile {
+        Profile::Xl => {}
         Profile::Mk2 => {
-            layout["screens"] = json!([
-                [26, 12, 80, 80],
-                [146, 12, 80, 80],
-                [266, 12, 80, 80],
-            ]);
+            layout["screens"] = json!([[26, 12, 80, 80], [146, 12, 80, 80], [266, 12, 80, 80],]);
         }
         Profile::Plus => {
             layout["strip"] = json!({
@@ -261,11 +257,7 @@ pub fn descriptor_for(profile: Profile) -> Value {
                 "logicalWidth": 800,
                 "logicalHeight": 100,
             });
-            layout["dials"] = json!([
-                [66, 616],
-                [186, 616],
-                [306, 616],
-            ]);
+            layout["dials"] = json!([[66, 616], [186, 616], [306, 616],]);
         }
     }
 
@@ -356,6 +348,9 @@ pub fn device_descriptor_for(
         }
     });
 
+    if profile == Profile::Xl {
+        capabilities["features"]["knobRotateKeys"] = json!({ "status": "emulated" });
+    }
     if profile == Profile::Mk2 {
         capabilities["features"]["localKnobBrightness"] = json!({ "status": "native" });
     }
@@ -376,7 +371,7 @@ mod tests {
 
     #[test]
     fn layouts_stay_in_bounds_and_never_overlap() {
-        for profile in [Profile::Mk2, Profile::Plus] {
+        for profile in [Profile::Mk2, Profile::Plus, Profile::Xl] {
             let desc = descriptor_for(profile);
             let width = desc["layout"]["width"].as_u64().unwrap();
             let height = desc["layout"]["height"].as_u64().unwrap();
@@ -409,11 +404,56 @@ mod tests {
                 }
                 rects.push(r);
             }
-            for region in profile.hardware_regions() {
+            let regions = profile.hardware_regions();
+            assert_eq!(
+                regions.len(),
+                if profile == Profile::Plus { 13 } else { 18 }
+            );
+            for (i, region) in regions.iter().enumerate() {
+                let [x, y, w, h] = region.rect;
+                for other in &regions[..i] {
+                    let [ox, oy, ow, oh] = other.rect;
+                    assert!(x + w <= ox || ox + ow <= x || y + h <= oy || oy + oh <= y);
+                    assert_ne!(region.device_index, other.device_index);
+                }
                 assert!(u64::from(region.rect[0] + region.rect[2]) <= width);
                 assert!(u64::from(region.rect[1] + region.rect[3]) <= height);
             }
         }
+    }
+
+    #[test]
+    fn xl_separates_host_keys_from_mapped_controls_and_lcd_outputs() {
+        let desc = descriptor_for(Profile::Xl);
+        let layout = &desc["layout"];
+        assert_eq!(layout["keys"].as_array().unwrap().len(), 20);
+        for (i, key) in layout["keys"].as_array().unwrap().iter().enumerate() {
+            assert_eq!(key["id"], format!("key:{i}"));
+            assert_eq!(
+                (key["sourceWidth"].as_u64(), key["sourceHeight"].as_u64()),
+                (Some(96), Some(96))
+            );
+        }
+        for name in ["strip", "screens", "dials"] {
+            assert!(layout.get(name).is_none());
+        }
+        assert_eq!(layout["keys"][17]["rect"], json!([266, 12, 80, 80]));
+        assert_eq!(layout["keys"][18]["rect"], json!([72, 692, 96, 64]));
+        assert_eq!(layout["keys"][19]["rect"], json!([204, 692, 96, 64]));
+        let device = device_descriptor_for(Profile::Xl, "test", "test", true);
+        let caps = &device["capabilities"];
+        assert!(caps["touch"].is_null());
+        assert_eq!(caps["displays"].as_array().unwrap().len(), 33);
+        for i in 0..32 {
+            assert_eq!(
+                caps["displays"][i],
+                json!({
+                    "id": format!("key:{i}"), "width": 96, "height": 96, "format": "jpeg", "partial": false
+                })
+            );
+        }
+        assert_eq!(caps["displays"][32]["id"], "lcd");
+        assert_eq!(caps["features"]["knobRotateKeys"]["status"], "emulated");
     }
 
     #[test]

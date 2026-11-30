@@ -1,8 +1,9 @@
+import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { inspectAdapterPackage } from '../../apps/stream-dog/node/frame-adapter-package.mjs';
+import { inspectAdapterPackage, readAdapterPackage } from '../../apps/stream-dog/node/frame-adapter-package.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const adapterRoot = resolve(root, 'adapters/mirabox-n1-rust');
@@ -25,6 +26,7 @@ rmSync(workDir, { recursive: true, force: true });
 const packages = [
   { profile: 'mk2', metadata: 'metadata/mk2.json', archive: 'MiraboxN1-15Key-0.1.0.hga' },
   { profile: 'plus', metadata: 'metadata/plus.json', archive: 'MiraboxN1-Plus-0.1.0.hga' },
+  { profile: 'xl', metadata: 'metadata/xl.json', archive: 'MiraboxN1-XL32-0.1.0.hga' },
 ];
 
 const results = [];
@@ -49,13 +51,16 @@ for (const entry of packages) {
   );
 
   const verified = inspectAdapterPackage(outputArchive);
+  const parsed = readAdapterPackage(outputArchive);
+  assert.ok(verified.supportsPlatform, `Unsupported platform for ${entry.archive}`);
+  assert.equal(verified.dlls.length, 0, `Unexpected DLL in ${entry.archive}`);
   results.push({
     profile: entry.profile,
     archive: outputArchive,
     id: verified.id,
     version: verified.version,
     packageHash: verified.packageHash,
-    files: verified.files.length,
+    files: parsed.files.size,
   });
 }
 

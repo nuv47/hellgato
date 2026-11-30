@@ -273,23 +273,24 @@ impl<B: Backend> Controller<B> {
     pub fn poll(&mut self) -> Result<Vec<Value>> {
         let mut events = Vec::new();
         for update in self.backend.poll()? {
-            match translate_update(update, self.profile) {
-                Some(TranslatedInput::Event(mut input)) => {
-                    let Some(device) = &self.device else {
-                        continue;
-                    };
-                    self.sequence += 1;
-                    input["event"] = json!("input");
-                    input["deviceId"] = json!(device);
-                    input["generation"] = json!(self.generation);
-                    input["sessionId"] = json!(self.session_id);
-                    input["sequence"] = json!(self.sequence);
-                    events.push(input);
+            for translated in translate_update(update, self.profile) {
+                match translated {
+                    TranslatedInput::Event(mut input) => {
+                        let Some(device) = &self.device else {
+                            continue;
+                        };
+                        self.sequence += 1;
+                        input["event"] = json!("input");
+                        input["deviceId"] = json!(device);
+                        input["generation"] = json!(self.generation);
+                        input["sessionId"] = json!(self.session_id);
+                        input["sequence"] = json!(self.sequence);
+                        events.push(input);
+                    }
+                    TranslatedInput::LocalBrightnessDelta(delta) => {
+                        self.backend.adjust_brightness(delta)?;
+                    }
                 }
-                Some(TranslatedInput::LocalBrightnessDelta(delta)) => {
-                    self.backend.adjust_brightness(delta)?;
-                }
-                None => {}
             }
         }
         Ok(events)
@@ -411,18 +412,24 @@ mod tests {
         assert_eq!(opened["result"]["generation"], 3);
 
         assert_eq!(
-            controller.execute(&req("control", json!({"control": "brightness", "value": 80})))
-                ["result"]["status"],
+            controller.execute(&req(
+                "control",
+                json!({"control": "brightness", "value": 80})
+            ))["result"]["status"],
             "applied"
         );
         assert_eq!(
-            controller.execute(&req("control", json!({"control": "brightness", "value": 101})))
-                ["error"]["code"],
+            controller.execute(&req(
+                "control",
+                json!({"control": "brightness", "value": 101})
+            ))["error"]["code"],
             "ERR_CONTRACT"
         );
         assert_eq!(
-            controller.execute(&req("control", json!({"control": "knobBrightness", "value": 50})))
-                ["error"]["code"],
+            controller.execute(&req(
+                "control",
+                json!({"control": "knobBrightness", "value": 50})
+            ))["error"]["code"],
             "ERR_UNSUPPORTED"
         );
         assert_eq!(
@@ -433,7 +440,7 @@ mod tests {
     }
 
     #[test]
-    fn polls_hardware_inputs_for_both_profiles() {
+    fn polls_hardware_inputs_for_all_profiles() {
         let mut mk2 = Controller::with_profile(FakeBackend::default(), Profile::Mk2);
         mk2.execute(&req(
             "open",
@@ -464,5 +471,28 @@ mod tests {
         assert_eq!(events[1]["type"], "dial");
         assert_eq!(events[1]["kind"], "press");
         assert_eq!(events[1]["state"], "down");
+
+        let mut xl = Controller::with_profile(FakeBackend::default(), Profile::Xl);
+        xl.execute(&req(
+            "open",
+            json!({"deviceId": Profile::Xl.fake_device_id()}),
+        ));
+        for e in 0..3 {
+            xl.backend_mut()
+                .push_update(DeviceStateUpdate::EncoderDown(e));
+            xl.backend_mut()
+                .push_update(DeviceStateUpdate::EncoderUp(e));
+        }
+        for delta in [-1, 1] {
+            xl.backend_mut()
+                .push_update(DeviceStateUpdate::EncoderTwist(2, delta));
+        }
+        let events = xl.poll().unwrap();
+        assert_eq!(events.len(), 10);
+        for (n, event) in events.iter().enumerate() {
+            assert_eq!(event["index"], 15 + n / 2);
+            assert_eq!(event["sequence"], n + 1);
+            assert_eq!(event["state"], if n % 2 == 0 { "down" } else { "up" });
+        }
     }
 }

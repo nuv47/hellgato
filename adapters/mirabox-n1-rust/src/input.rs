@@ -55,61 +55,47 @@ pub enum TranslatedInput {
     LocalBrightnessDelta(i8),
 }
 
-pub fn translate_update(update: DeviceStateUpdate, profile: Profile) -> Option<TranslatedInput> {
-    match (profile, update) {
-        (Profile::Mk2, DeviceStateUpdate::ButtonDown(key)) if (key as usize) < 15 => Some(
-            TranslatedInput::Event(json!({ "type": "key", "index": key, "state": "down" })),
-        ),
-        (Profile::Mk2, DeviceStateUpdate::ButtonUp(key)) if (key as usize) < 15 => Some(
-            TranslatedInput::Event(json!({ "type": "key", "index": key, "state": "up" })),
-        ),
-        (Profile::Mk2, DeviceStateUpdate::EncoderTwist(enc, delta))
-            if (enc as usize) == ENC_KNOB && delta != 0 =>
-        {
-            Some(TranslatedInput::LocalBrightnessDelta(
-                delta.saturating_mul(5),
-            ))
-        }
-        (Profile::Mk2, _) => None,
+fn key(index: u8, state: &str) -> TranslatedInput {
+    TranslatedInput::Event(json!({ "type": "key", "index": index, "state": state }))
+}
 
-        (Profile::Plus, DeviceStateUpdate::ButtonDown(key)) if (key as usize) < 10 => Some(
-            TranslatedInput::Event(json!({ "type": "key", "index": key, "state": "down" })),
-        ),
-        (Profile::Plus, DeviceStateUpdate::ButtonUp(key)) if (key as usize) < 10 => Some(
-            TranslatedInput::Event(json!({ "type": "key", "index": key, "state": "up" })),
-        ),
-        (Profile::Plus, DeviceStateUpdate::EncoderTwist(enc, delta))
-            if (enc as usize) < PHYSICAL_ENCODER_COUNT && delta != 0 =>
-        {
-            Some(TranslatedInput::Event(json!({
-                "type": "dial",
-                "kind": "rotate",
-                "index": enc,
-                "delta": delta,
-            })))
+pub fn translate_update(update: DeviceStateUpdate, profile: Profile) -> Vec<TranslatedInput> {
+    use DeviceStateUpdate::*;
+    let buttons = profile.key_count().min(PHYSICAL_KEY_COUNT);
+    let event = match update {
+        ButtonDown(k) if usize::from(k) < buttons => key(k, "down"),
+        ButtonUp(k) if usize::from(k) < buttons => key(k, "up"),
+        EncoderDown(e) | EncoderUp(e) if e < 3 => {
+            let state = if matches!(update, EncoderDown(_)) {
+                "down"
+            } else {
+                "up"
+            };
+            match profile {
+                Profile::Xl => key(15 + e, state),
+                Profile::Plus => TranslatedInput::Event(json!({
+                    "type": "dial", "kind": "press", "index": e, "state": state,
+                })),
+                Profile::Mk2 => return Vec::new(),
+            }
         }
-        (Profile::Plus, DeviceStateUpdate::EncoderDown(enc))
-            if (enc as usize) < PHYSICAL_ENCODER_COUNT =>
-        {
-            Some(TranslatedInput::Event(json!({
-                "type": "dial",
-                "kind": "press",
-                "index": enc,
-                "state": "down",
-            })))
+        EncoderTwist(e, delta) if profile == Profile::Plus && e < 3 && delta != 0 => {
+            TranslatedInput::Event(json!({
+                "type": "dial", "kind": "rotate", "index": e, "delta": delta,
+            }))
         }
-        (Profile::Plus, DeviceStateUpdate::EncoderUp(enc))
-            if (enc as usize) < PHYSICAL_ENCODER_COUNT =>
-        {
-            Some(TranslatedInput::Event(json!({
-                "type": "dial",
-                "kind": "press",
-                "index": enc,
-                "state": "up",
-            })))
+        EncoderTwist(2, delta) if profile == Profile::Xl && delta != 0 => {
+            let index = if delta < 0 { 18 } else { 19 };
+            return (0..usize::from(delta.unsigned_abs()).min(8))
+                .flat_map(|_| [key(index, "down"), key(index, "up")])
+                .collect();
         }
-        (Profile::Plus, _) => None,
-    }
+        EncoderTwist(2, delta) if profile == Profile::Mk2 && delta != 0 => {
+            TranslatedInput::LocalBrightnessDelta(delta.saturating_mul(5))
+        }
+        _ => return Vec::new(),
+    };
+    vec![event]
 }
 
 #[cfg(test)]
@@ -152,29 +138,59 @@ mod tests {
     fn translates_updates_per_profile() {
         assert_eq!(
             translate_update(DeviceStateUpdate::ButtonDown(14), Profile::Mk2),
-            Some(TranslatedInput::Event(
+            vec![TranslatedInput::Event(
                 json!({"type": "key", "index": 14, "state": "down"})
-            ))
+            )]
         );
         assert_eq!(
             translate_update(DeviceStateUpdate::ButtonDown(14), Profile::Plus),
-            None
+            vec![]
         );
         assert_eq!(
             translate_update(DeviceStateUpdate::EncoderTwist(2, 1), Profile::Mk2),
-            Some(TranslatedInput::LocalBrightnessDelta(5))
+            vec![TranslatedInput::LocalBrightnessDelta(5)]
         );
         assert_eq!(
             translate_update(DeviceStateUpdate::EncoderTwist(2, -1), Profile::Plus),
-            Some(TranslatedInput::Event(
+            vec![TranslatedInput::Event(
                 json!({"type": "dial", "kind": "rotate", "index": 2, "delta": -1})
-            ))
+            )]
         );
         assert_eq!(
             translate_update(DeviceStateUpdate::EncoderDown(0), Profile::Plus),
-            Some(TranslatedInput::Event(
+            vec![TranslatedInput::Event(
                 json!({"type": "dial", "kind": "press", "index": 0, "state": "down"})
-            ))
+            )]
         );
+    }
+
+    #[test]
+    fn xl_translates_clicks_and_bounded_rotation_pulses() {
+        use DeviceStateUpdate::*;
+        for e in 0..3 {
+            assert_eq!(
+                translate_update(EncoderDown(e), Profile::Xl),
+                [key(15 + e, "down")]
+            );
+            assert_eq!(
+                translate_update(EncoderUp(e), Profile::Xl),
+                [key(15 + e, "up")]
+            );
+        }
+        for (delta, index, pulses) in [(i8::MIN, 18, 8), (-1, 18, 1), (3, 19, 3), (127, 19, 8)] {
+            let events = translate_update(EncoderTwist(2, delta), Profile::Xl);
+            assert_eq!(events.len(), 2 * pulses);
+            for pair in events.chunks_exact(2) {
+                assert_eq!(pair, [key(index, "down"), key(index, "up")]);
+            }
+        }
+        for ignored in [
+            EncoderTwist(2, 0),
+            EncoderTwist(0, 1),
+            EncoderDown(3),
+            ButtonUp(15),
+        ] {
+            assert!(translate_update(ignored, Profile::Xl).is_empty());
+        }
     }
 }

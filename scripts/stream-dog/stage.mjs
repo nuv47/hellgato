@@ -87,7 +87,7 @@ export function stageStreamDogRust({ destination, sdk = resolve(root, 'work/stre
   }
   const n1Binary = resolve(root, 'adapters/mirabox-n1-rust/target/release/HellgatoMiraboxN1Worker.exe');
   if (existsSync(n1Binary)) {
-    for (const profile of ['mk2', 'plus']) {
+    for (const profile of ['mk2', 'plus', 'xl']) {
       const metadata = json(resolve(root, 'adapters/mirabox-n1-rust/metadata', profile + '.json'));
       const folder = resolve(destination, 'adapters', metadata.id);
       mkdirSync(folder, { recursive: true });
