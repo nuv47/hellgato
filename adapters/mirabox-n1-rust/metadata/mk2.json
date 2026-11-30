@@ -1,0 +1,43 @@
+{
+  "id": "mirabox-n1-mk2",
+  "name": "Mirabox N1 (15키 · MK.2 모드)",
+  "version": "0.1.0",
+  "license": "MIT",
+  "platforms": ["win32"],
+  "architectures": ["x64"],
+  "beta": true,
+  "hardwareVerified": false,
+  "entry": {
+    "command": "HellgatoMiraboxN1Worker.exe",
+    "args": ["--profile", "mk2"],
+    "fakeArgs": ["--profile", "mk2", "--fake"]
+  },
+  "hostTarget": {
+    "id": "streamdeck-mk2-mirabox-n1",
+    "displays": [
+      {
+        "id": "lcd",
+        "width": 372,
+        "height": 688,
+        "format": "jpeg",
+        "partial": false
+      }
+    ],
+    "geometry": {
+      "rows": 3,
+      "columns": 5,
+      "keyCount": 15,
+      "keyWidth": 72,
+      "keyHeight": 72,
+      "encoderCount": 0,
+      "touchWidth": 0,
+      "touchHeight": 0,
+      "productName": "Stream Deck MK.2"
+    },
+    "config": {
+      "dockFirmwareVersion": "1.01.016",
+      "childFirmwareVersion": "2.00.026",
+      "productId": 128
+    }
+  }
+}

@@ -85,6 +85,18 @@ export function stageStreamDogRust({ destination, sdk = resolve(root, 'work/stre
       id:'mirabox-'+model+'-beta',name:ts?'293S / TS115 · 호환 베타':'N4 / TS10N4 · 호환 베타',version:'0.1.0',license:'MIT',platforms:['win32'],architectures:['x64'],
       beta:true,hardwareVerified:false,entry:{command:'HellgatoMiraboxRustWorker.exe',args:['--compat-model',model,'--dll','${root}/vendor/transport.dll'],fakeArgs:['--compat-model',model,'--fake']},files:inventory(folder),hostTarget });
   }
+  const n1Binary = resolve(root, 'adapters/mirabox-n1-rust/target/release/HellgatoMiraboxN1Worker.exe');
+  if (existsSync(n1Binary)) {
+    for (const profile of ['mk2', 'plus']) {
+      const metadata = json(resolve(root, 'adapters/mirabox-n1-rust/metadata', profile + '.json'));
+      const folder = resolve(destination, 'adapters', metadata.id);
+      mkdirSync(folder, { recursive: true });
+      cpSync(n1Binary, resolve(folder, 'HellgatoMiraboxN1Worker.exe'));
+      const manifest = 'adapters/' + metadata.id + '/adapter.json';
+      compatibility.push(manifest);
+      writeJson(resolve(destination, manifest), { schemaVersion: 1, kind: 'hellgato-frame-adapter', protocolVersion: 1, ...metadata, files: inventory(folder) });
+    }
+  }
   const simulator = resolve(destination, 'adapters/simulator');
   cpSync(resolve(root, 'adapters/simulator/worker.mjs'), resolve(simulator, 'worker.mjs'));
   const simulatorTarget = structuredClone(target);

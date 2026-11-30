@@ -1,0 +1,43 @@
+{
+  "id": "mirabox-n1-plus",
+  "name": "Mirabox N1 (노브+스트립 · Plus 모드)",
+  "version": "0.1.0",
+  "license": "MIT",
+  "platforms": ["win32"],
+  "architectures": ["x64"],
+  "beta": true,
+  "hardwareVerified": false,
+  "entry": {
+    "command": "HellgatoMiraboxN1Worker.exe",
+    "args": ["--profile", "plus"],
+    "fakeArgs": ["--profile", "plus", "--fake"]
+  },
+  "hostTarget": {
+    "id": "streamdeck-plus-mirabox-n1",
+    "displays": [
+      {
+        "id": "lcd",
+        "width": 372,
+        "height": 572,
+        "format": "jpeg",
+        "partial": false
+      }
+    ],
+    "geometry": {
+      "rows": 2,
+      "columns": 5,
+      "keyCount": 10,
+      "keyWidth": 120,
+      "keyHeight": 120,
+      "encoderCount": 4,
+      "touchWidth": 800,
+      "touchHeight": 100,
+      "productName": "Stream Deck +"
+    },
+    "config": {
+      "dockFirmwareVersion": "1.01.016",
+      "childFirmwareVersion": "2.00.026",
+      "productId": 132
+    }
+  }
+}

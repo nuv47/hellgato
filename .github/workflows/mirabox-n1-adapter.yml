@@ -1,0 +1,63 @@
+name: Build Mirabox N1 Adapter
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'adapters/mirabox-n1-rust/**'
+      - 'scripts/stream-dog/pack-mirabox-n1.mjs'
+      - '.github/workflows/mirabox-n1-adapter.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Run Rust unit and process tests
+        run: |
+          cargo test --manifest-path adapters/mirabox-n1-rust/Cargo.toml
+          if ($LASTEXITCODE) { throw 'Rust tests failed' }
+
+      - name: Build release worker (Windows x64)
+        run: |
+          cargo build --release --manifest-path adapters/mirabox-n1-rust/Cargo.toml
+          if ($LASTEXITCODE) { throw 'Release build failed' }
+
+      - name: Verify worker CLI descriptors
+        run: |
+          $exe = "adapters/mirabox-n1-rust/target/release/HellgatoMiraboxN1Worker.exe"
+          & $exe --profile mk2 --describe
+          if ($LASTEXITCODE) { throw 'mk2 --describe failed' }
+          & $exe --profile plus --describe
+          if ($LASTEXITCODE) { throw 'plus --describe failed' }
+
+      - name: Package and validate .hga adapters
+        run: |
+          node scripts/stream-dog/pack-mirabox-n1.mjs
+          if ($LASTEXITCODE) { throw 'Adapter packaging failed' }
+
+      - name: Upload .hga adapter packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: mirabox-n1-hga-windows-x64
+          path: |
+            dist/mirabox-n1/*.hga
+            adapters/mirabox-n1-rust/target/release/HellgatoMiraboxN1Worker.exe
+          if-no-files-found: error
